@@ -6,42 +6,72 @@ import { ST, getSettings } from "./settings/Settings.js"
 
 export const C_VID_STATE = 'video-state'
 
+const DEFAULT_HLS_CONFIG = { lowLatencyMode: true, backBufferLength: 30 }
+
 let hls = null
+let hlsAttachId = 0
+let screenConfigPromise = null
 
 const isHlsSource = (src) => /\.m3u8(?:$|[?#])/i.test(src || '')
 
+const getScreenConfig = () => {
+    if (!screenConfigPromise) {
+        screenConfigPromise = fetch('/screen/config')
+            .then((res) => res.ok ? res.json() : null)
+            .catch(() => null)
+    }
+    return screenConfigPromise
+}
+
+const isScreenshareSource = (src, config) =>
+    !!config && config.enabled && !!config.path && (src || '').includes(config.path)
+
 const detachHls = () => {
+    hlsAttachId++
     if (!hls) return
     hls.destroy()
     hls = null
 }
 
-const attachHls = (video, src) => {
+const playNatively = (video, src) => {
+    if (!video.canPlayType('application/vnd.apple.mpegurl')) {
+        console.error('HLS playback is not supported by this browser')
+        return
+    }
+    video.src = src
+    video.play().catch(() => {})
+}
+
+const attachHls = async (video, src) => {
     detachHls()
+    const id = hlsAttachId
+
     video.pause()
     video.removeAttribute('src')
     video.load()
 
-    if (window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ lowLatencyMode: true, backBufferLength: 30 })
-        hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-            video.play().catch(() => {})
-        })
-        hls.on(window.Hls.Events.ERROR, (_, data) => {
-            if (data && data.fatal) console.error('hls.js fatal error', data)
-        })
-        hls.attachMedia(video)
-        hls.loadSource(src)
+    const config = await getScreenConfig()
+    if (id !== hlsAttachId) return
+
+    let options = { ...DEFAULT_HLS_CONFIG }
+    if (isScreenshareSource(src, config) && config.hls) {
+        options = { ...options, ...config.hls }
+    }
+
+    if (!window.Hls || !window.Hls.isSupported()) {
+        playNatively(video, src)
         return
     }
 
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = src
+    hls = new window.Hls(options)
+    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
         video.play().catch(() => {})
-        return
-    }
-
-    console.error('HLS playback is not supported by this browser')
+    })
+    hls.on(window.Hls.Events.ERROR, (_, data) => {
+        if (data && data.fatal) console.error('hls.js fatal error', data)
+    })
+    hls.attachMedia(video)
+    hls.loadSource(src)
 }
 
 AFRAME.registerComponent(C_VID_STATE, {
