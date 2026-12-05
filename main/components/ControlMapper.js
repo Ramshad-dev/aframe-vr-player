@@ -9,6 +9,7 @@ import { DIALOG_INPUT_BINDINGS } from './dialog/InputBindings.js'
 import { videoPresets } from './env/EnvManager.js'
 import { PRESET } from './env/constants.js'
 import { CONTROLS, CTL_HIDDEN } from '../systems/Controls.js'
+import { closeKeyColorPicker, isKeyColorPickerOpen } from './KeyColorPicker.js'
 
 const PRESET_KEYS = [
     PRESET.SBS_180_EQR,
@@ -38,13 +39,13 @@ const isVisible = (el) => {
     return true
 }
 
-const clickEl = (el) => {
+const clickEl = (el, intersection = null) => {
     if (!el) return
     if (typeof el.emit === 'function') {
         el.emit('click', {
             intersectedEl: el,
             target: el,
-            intersection: { uv: { x: 0.5, y: 0.5 } },
+            intersection: intersection || { uv: { x: 0.5, y: 0.5 } },
         }, false)
         return
     }
@@ -155,7 +156,7 @@ AFRAME.registerComponent('control-mapper', {
                 if (!this.adjustFocused(-1)) this.moveFocus(-1)
                 break
             case 'menuSelect':
-                if (this.manualLook && this.selectCursorTarget()) break
+                if ((this.manualLook || isKeyColorPickerOpen()) && this.selectCursorTarget()) break
                 this.activateFocused()
                 break
             case 'menuBack':
@@ -272,7 +273,7 @@ AFRAME.registerComponent('control-mapper', {
             for (const target of candidates) {
                 if (!target || seen.has(target) || isExcludedTarget(target) || !isVisible(target)) continue
                 seen.add(target)
-                clickEl(target)
+                clickEl(target, raycaster?.getIntersection(target))
                 return true
             }
         }
@@ -330,6 +331,10 @@ AFRAME.registerComponent('control-mapper', {
     },
 
     goBack: function () {
+        if (isKeyColorPickerOpen()) {
+            closeKeyColorPicker()
+            return
+        }
         if (El.dialog?.object3D.visible) {
             const dialogComponent = El.dialog.components[DIALOG_INPUT_BINDINGS]
             if (dialogComponent) dialogComponent.close()
